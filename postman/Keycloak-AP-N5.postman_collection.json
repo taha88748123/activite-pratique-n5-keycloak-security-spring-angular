@@ -1,0 +1,1487 @@
+{
+  "info": {
+    "_postman_id": "a67e7d35-2334-4fd2-bb3a-e5d281f6af75",
+    "name": "AP N5 - Keycloak (enset-realm)",
+    "description": "Collection Postman de l'Activite Pratique N5 (Keycloak 19 + microservices Spring + Angular).\n\nPartie 1 : token password grant, analyse des JWT (access + refresh + id), refresh token, client_credentials, decodage JWT, UserInfo, introspection.\n\nPartie 2 : appels de l'API securisee via la gateway (http://localhost:8080) avec les jetons USER / ADMIN / CLIENT.\n\nOrdre conseille : 1 -> 1b -> 2 -> 3 -> 4 -> 5 -> 6 -> 6b -> 7 -> 7b -> 7c -> 7d -> 7e -> 7f -> 7g -> 7h.\nOuvrir la console Postman (View > Show Postman Console) pour voir les JWT decodes.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Partie 1 - Authentification Keycloak (OIDC)",
+      "item": [
+        {
+          "name": "1. Token - Password grant (user)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ---------------------------------------------------------------------------",
+                  "// Utilitaire : decodage d'un JWT (header + payload Base64URL -> JSON)",
+                  "// ---------------------------------------------------------------------------",
+                  "function base64UrlDecode(part) {",
+                  "    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');",
+                  "    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);",
+                  "    const binary = atob(padded);",
+                  "    let percentEncoded = '';",
+                  "    for (let i = 0; i < binary.length; i++) {",
+                  "        percentEncoded += '%' + ('00' + binary.charCodeAt(i).toString(16)).slice(-2);",
+                  "    }",
+                  "    return decodeURIComponent(percentEncoded);",
+                  "}",
+                  "function decodeJwt(token) {",
+                  "    const parts = token.split('.');",
+                  "    if (parts.length !== 3) {",
+                  "        throw new Error('JWT invalide : 3 segments attendus');",
+                  "    }",
+                  "    return {",
+                  "        header: JSON.parse(base64UrlDecode(parts[0])),",
+                  "        payload: JSON.parse(base64UrlDecode(parts[1])),",
+                  "        signature: parts[2]",
+                  "    };",
+                  "}",
+                  "",
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('La reponse contient access_token, refresh_token et id_token', () => {",
+                  "    pm.expect(body.access_token).to.be.a('string');",
+                  "    pm.expect(body.refresh_token).to.be.a('string');",
+                  "    pm.expect(body.id_token).to.be.a('string');",
+                  "    pm.expect(body.token_type.toLowerCase()).to.eql('bearer');",
+                  "});",
+                  "",
+                  "// Stockage des jetons dans les variables de collection (reutilises par les autres requetes)",
+                  "pm.collectionVariables.set('access_token', body.access_token);",
+                  "pm.collectionVariables.set('refresh_token', body.refresh_token);",
+                  "pm.collectionVariables.set('id_token', body.id_token);",
+                  "",
+                  "// Decodage des trois JWT : header + payload",
+                  "const access = decodeJwt(body.access_token);",
+                  "const refresh = decodeJwt(body.refresh_token);",
+                  "const identity = decodeJwt(body.id_token);",
+                  "",
+                  "console.log('===== ACCESS TOKEN - HEADER =====');",
+                  "console.log(JSON.stringify(access.header, null, 2));",
+                  "console.log('===== ACCESS TOKEN - PAYLOAD =====');",
+                  "console.log(JSON.stringify(access.payload, null, 2));",
+                  "console.log('===== REFRESH TOKEN - HEADER =====');",
+                  "console.log(JSON.stringify(refresh.header, null, 2));",
+                  "console.log('===== REFRESH TOKEN - PAYLOAD =====');",
+                  "console.log(JSON.stringify(refresh.payload, null, 2));",
+                  "console.log('===== ID TOKEN - PAYLOAD =====');",
+                  "console.log(JSON.stringify(identity.payload, null, 2));",
+                  "",
+                  "pm.test('Access Token : header alg = RS256 et kid present', () => {",
+                  "    pm.expect(access.header.alg).to.eql('RS256');",
+                  "    pm.expect(access.header.kid).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('Access Token : claims exp / iat / iss / azp / preferred_username', () => {",
+                  "    const issuer = pm.collectionVariables.get('keycloakUrl') + '/realms/' + pm.collectionVariables.get('realm');",
+                  "    pm.expect(access.payload.exp).to.be.a('number');",
+                  "    pm.expect(access.payload.iat).to.be.a('number');",
+                  "    pm.expect(access.payload.exp).to.be.above(access.payload.iat);",
+                  "    pm.expect(access.payload.iss).to.eql(issuer);",
+                  "    pm.expect(access.payload.azp).to.eql(pm.collectionVariables.get('clientId'));",
+                  "    pm.expect(access.payload.preferred_username).to.eql(pm.collectionVariables.get('username'));",
+                  "    pm.expect(access.payload.typ).to.eql('Bearer');",
+                  "});",
+                  "",
+                  "pm.test('Access Token : realm_access.roles contient USER', () => {",
+                  "    pm.expect(access.payload.realm_access).to.be.an('object');",
+                  "    pm.expect(access.payload.realm_access.roles).to.be.an('array').that.includes('USER');",
+                  "});",
+                  "",
+                  "pm.test('Access Token : duree de vie (exp - iat) = expires_in', () => {",
+                  "    pm.expect(access.payload.exp - access.payload.iat).to.eql(body.expires_in);",
+                  "});",
+                  "",
+                  "pm.test('Refresh Token : typ = Refresh, meme session (sid) et meme azp', () => {",
+                  "    pm.expect(refresh.payload.typ).to.eql('Refresh');",
+                  "    pm.expect(refresh.payload.azp).to.eql(pm.collectionVariables.get('clientId'));",
+                  "    pm.expect(refresh.payload.sid).to.eql(access.payload.sid);",
+                  "    pm.expect(refresh.payload.exp).to.be.above(refresh.payload.iat);",
+                  "});",
+                  "",
+                  "pm.test('Refresh Token : duree de vie = refresh_expires_in', () => {",
+                  "    pm.expect(body.refresh_expires_in).to.be.above(body.expires_in);",
+                  "    pm.expect(refresh.payload.exp - refresh.payload.iat).to.eql(body.refresh_expires_in);",
+                  "});",
+                  "",
+                  "// Variables de confort pour les requetes suivantes",
+                  "pm.collectionVariables.set('access_payload', JSON.stringify(access.payload));",
+                  "pm.collectionVariables.set('refresh_payload', JSON.stringify(refresh.payload));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{clientSecret}}",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "{{username}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "openid profile email",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "description": "Authentification avec mot de passe (Direct Access Grant / Resource Owner Password Credentials) sur le client confidentiel enset-client. Stocke access_token, refresh_token et id_token, decode les JWT et verifie exp / iat / iss / azp / realm_access.roles."
+          }
+        },
+        {
+          "name": "1b. Token - Password grant (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ---------------------------------------------------------------------------",
+                  "// Utilitaire : decodage d'un JWT (header + payload Base64URL -> JSON)",
+                  "// ---------------------------------------------------------------------------",
+                  "function base64UrlDecode(part) {",
+                  "    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');",
+                  "    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);",
+                  "    const binary = atob(padded);",
+                  "    let percentEncoded = '';",
+                  "    for (let i = 0; i < binary.length; i++) {",
+                  "        percentEncoded += '%' + ('00' + binary.charCodeAt(i).toString(16)).slice(-2);",
+                  "    }",
+                  "    return decodeURIComponent(percentEncoded);",
+                  "}",
+                  "function decodeJwt(token) {",
+                  "    const parts = token.split('.');",
+                  "    if (parts.length !== 3) {",
+                  "        throw new Error('JWT invalide : 3 segments attendus');",
+                  "    }",
+                  "    return {",
+                  "        header: JSON.parse(base64UrlDecode(parts[0])),",
+                  "        payload: JSON.parse(base64UrlDecode(parts[1])),",
+                  "        signature: parts[2]",
+                  "    };",
+                  "}",
+                  "",
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Jetons admin recus', () => {",
+                  "    pm.expect(body.access_token).to.be.a('string');",
+                  "    pm.expect(body.refresh_token).to.be.a('string');",
+                  "    pm.expect(body.id_token).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('admin_access_token', body.access_token);",
+                  "pm.collectionVariables.set('admin_refresh_token', body.refresh_token);",
+                  "",
+                  "const access = decodeJwt(body.access_token);",
+                  "console.log('===== ADMIN ACCESS TOKEN - PAYLOAD =====');",
+                  "console.log(JSON.stringify(access.payload, null, 2));",
+                  "",
+                  "pm.test('admin : preferred_username = admin', () => {",
+                  "    pm.expect(access.payload.preferred_username).to.eql('admin');",
+                  "});",
+                  "",
+                  "pm.test('admin : realm_access.roles contient ADMIN et USER', () => {",
+                  "    pm.expect(access.payload.realm_access.roles).to.be.an('array').that.includes('ADMIN');",
+                  "    pm.expect(access.payload.realm_access.roles).to.be.an('array').that.includes('USER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{clientSecret}}",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "admin",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "admin",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "openid profile email",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "description": "Bonus : obtention d'un jeton pour l'administrateur admin/admin (roles ADMIN + USER). Le jeton est stocke dans admin_access_token et utilise par les requetes d'ecriture de la partie 2 (POST / DELETE)."
+          }
+        },
+        {
+          "name": "2. Token - Refresh token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('refresh_token')) {",
+                  "    throw new Error(\"Variable refresh_token vide : executez d'abord la requete '1. Token - Password grant'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ---------------------------------------------------------------------------",
+                  "// Utilitaire : decodage d'un JWT (header + payload Base64URL -> JSON)",
+                  "// ---------------------------------------------------------------------------",
+                  "function base64UrlDecode(part) {",
+                  "    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');",
+                  "    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);",
+                  "    const binary = atob(padded);",
+                  "    let percentEncoded = '';",
+                  "    for (let i = 0; i < binary.length; i++) {",
+                  "        percentEncoded += '%' + ('00' + binary.charCodeAt(i).toString(16)).slice(-2);",
+                  "    }",
+                  "    return decodeURIComponent(percentEncoded);",
+                  "}",
+                  "function decodeJwt(token) {",
+                  "    const parts = token.split('.');",
+                  "    if (parts.length !== 3) {",
+                  "        throw new Error('JWT invalide : 3 segments attendus');",
+                  "    }",
+                  "    return {",
+                  "        header: JSON.parse(base64UrlDecode(parts[0])),",
+                  "        payload: JSON.parse(base64UrlDecode(parts[1])),",
+                  "        signature: parts[2]",
+                  "    };",
+                  "}",
+                  "",
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const previousAccessToken = pm.collectionVariables.get('access_token');",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('Nouveaux jetons recus (access_token different)', () => {",
+                  "    pm.expect(body.access_token).to.be.a('string');",
+                  "    pm.expect(body.refresh_token).to.be.a('string');",
+                  "    pm.expect(body.access_token).to.not.eql(previousAccessToken);",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('access_token', body.access_token);",
+                  "pm.collectionVariables.set('refresh_token', body.refresh_token);",
+                  "if (body.id_token) {",
+                  "    pm.collectionVariables.set('id_token', body.id_token);",
+                  "}",
+                  "",
+                  "const access = decodeJwt(body.access_token);",
+                  "const refresh = decodeJwt(body.refresh_token);",
+                  "",
+                  "console.log('===== NOUVEAU ACCESS TOKEN (apres refresh) - PAYLOAD =====');",
+                  "console.log(JSON.stringify(access.payload, null, 2));",
+                  "console.log('===== NOUVEAU REFRESH TOKEN - PAYLOAD =====');",
+                  "console.log(JSON.stringify(refresh.payload, null, 2));",
+                  "",
+                  "pm.test('Le nouveau jeton est valide (exp > iat, iss, azp, USER)', () => {",
+                  "    const issuer = pm.collectionVariables.get('keycloakUrl') + '/realms/' + pm.collectionVariables.get('realm');",
+                  "    pm.expect(access.payload.exp).to.be.above(access.payload.iat);",
+                  "    pm.expect(access.payload.iss).to.eql(issuer);",
+                  "    pm.expect(access.payload.azp).to.eql(pm.collectionVariables.get('clientId'));",
+                  "    pm.expect(access.payload.preferred_username).to.eql(pm.collectionVariables.get('username'));",
+                  "    pm.expect(access.payload.realm_access.roles).to.be.an('array').that.includes('USER');",
+                  "});",
+                  "",
+                  "pm.test('Refresh token : type Refresh, prolonge la session (refresh_expires_in > 0)', () => {",
+                  "    pm.expect(refresh.payload.typ).to.eql('Refresh');",
+                  "    pm.expect(refresh.payload.exp).to.be.above(refresh.payload.iat);",
+                  "    pm.expect(body.refresh_expires_in).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "refresh_token",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{clientSecret}}",
+                  "type": "text"
+                },
+                {
+                  "key": "refresh_token",
+                  "value": "{{refresh_token}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "description": "Obtention d'un nouveau couple access_token / refresh_token a partir du refresh_token (grant_type=refresh_token). Les nouveaux jetons remplacent les precedents dans les variables de collection."
+          }
+        },
+        {
+          "name": "3. Token - Client credentials",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ---------------------------------------------------------------------------",
+                  "// Utilitaire : decodage d'un JWT (header + payload Base64URL -> JSON)",
+                  "// ---------------------------------------------------------------------------",
+                  "function base64UrlDecode(part) {",
+                  "    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');",
+                  "    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);",
+                  "    const binary = atob(padded);",
+                  "    let percentEncoded = '';",
+                  "    for (let i = 0; i < binary.length; i++) {",
+                  "        percentEncoded += '%' + ('00' + binary.charCodeAt(i).toString(16)).slice(-2);",
+                  "    }",
+                  "    return decodeURIComponent(percentEncoded);",
+                  "}",
+                  "function decodeJwt(token) {",
+                  "    const parts = token.split('.');",
+                  "    if (parts.length !== 3) {",
+                  "        throw new Error('JWT invalide : 3 segments attendus');",
+                  "    }",
+                  "    return {",
+                  "        header: JSON.parse(base64UrlDecode(parts[0])),",
+                  "        payload: JSON.parse(base64UrlDecode(parts[1])),",
+                  "        signature: parts[2]",
+                  "    };",
+                  "}",
+                  "",
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('access_token present (pas de refresh_token ni d id_token)', () => {",
+                  "    pm.expect(body.access_token).to.be.a('string');",
+                  "    pm.expect(body.refresh_token).to.be.undefined;",
+                  "    pm.expect(body.id_token).to.be.undefined;",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('service_account_token', body.access_token);",
+                  "",
+                  "const access = decodeJwt(body.access_token);",
+                  "console.log('===== ACCESS TOKEN CLIENT CREDENTIALS - HEADER =====');",
+                  "console.log(JSON.stringify(access.header, null, 2));",
+                  "console.log('===== ACCESS TOKEN CLIENT CREDENTIALS - PAYLOAD =====');",
+                  "console.log(JSON.stringify(access.payload, null, 2));",
+                  "",
+                  "pm.test('Jeton du compte de service service-account-enset-client', () => {",
+                  "    pm.expect(access.payload.azp).to.eql('enset-client');",
+                  "    pm.expect(access.payload.preferred_username).to.eql('service-account-enset-client');",
+                  "    pm.expect(access.payload.clientId).to.eql('enset-client');",
+                  "    pm.expect(access.payload.iss).to.eql(pm.collectionVariables.get('keycloakUrl') + '/realms/' + pm.collectionVariables.get('realm'));",
+                  "});",
+                  "",
+                  "pm.test('Le compte de service possede le role CLIENT', () => {",
+                  "    pm.expect(access.payload.realm_access.roles).to.be.an('array').that.includes('CLIENT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{clientSecret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "description": "Authentification machine-to-machine (grant_type=client_credentials) avec Client ID + Client Secret du client confidentiel enset-client (serviceAccountsEnabled=true). Le jeton porte le role CLIENT du compte de service."
+          }
+        },
+        {
+          "name": "4. Analyser Access Token (décodage JWT)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ---------------------------------------------------------------------------",
+                  "// Utilitaire : decodage d'un JWT (header + payload Base64URL -> JSON)",
+                  "// ---------------------------------------------------------------------------",
+                  "function base64UrlDecode(part) {",
+                  "    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');",
+                  "    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);",
+                  "    const binary = atob(padded);",
+                  "    let percentEncoded = '';",
+                  "    for (let i = 0; i < binary.length; i++) {",
+                  "        percentEncoded += '%' + ('00' + binary.charCodeAt(i).toString(16)).slice(-2);",
+                  "    }",
+                  "    return decodeURIComponent(percentEncoded);",
+                  "}",
+                  "function decodeJwt(token) {",
+                  "    const parts = token.split('.');",
+                  "    if (parts.length !== 3) {",
+                  "        throw new Error('JWT invalide : 3 segments attendus');",
+                  "    }",
+                  "    return {",
+                  "        header: JSON.parse(base64UrlDecode(parts[0])),",
+                  "        payload: JSON.parse(base64UrlDecode(parts[1])),",
+                  "        signature: parts[2]",
+                  "    };",
+                  "}",
+                  "",
+                  "const token = pm.collectionVariables.get('access_token');",
+                  "if (!token) {",
+                  "    throw new Error(\"Variable access_token vide : executez d'abord la requete '1. Token - Password grant'.\");",
+                  "}",
+                  "",
+                  "const decoded = decodeJwt(token);",
+                  "pm.collectionVariables.set('jwt_header', JSON.stringify(decoded.header));",
+                  "pm.collectionVariables.set('jwt_payload', JSON.stringify(decoded.payload));",
+                  "",
+                  "console.log('===== [Analyse] HEADER du Access Token =====');",
+                  "console.log(JSON.stringify(decoded.header, null, 2));",
+                  "console.log('===== [Analyse] PAYLOAD du Access Token =====');",
+                  "console.log(JSON.stringify(decoded.payload, null, 2));",
+                  "console.log('Signature (Base64URL, tronquee) : ' + decoded.signature.substring(0, 24) + '...');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Document de decouverte OpenID Connect accessible (200)', () => pm.response.to.have.status(200));",
+                  "",
+                  "const discovery = pm.response.json();",
+                  "const header = JSON.parse(pm.collectionVariables.get('jwt_header'));",
+                  "const payload = JSON.parse(pm.collectionVariables.get('jwt_payload'));",
+                  "const expectedIssuer = pm.collectionVariables.get('keycloakUrl') + '/realms/' + pm.collectionVariables.get('realm');",
+                  "",
+                  "pm.test('Endpoints OIDC publies par Keycloak', () => {",
+                  "    pm.expect(discovery.issuer).to.eql(expectedIssuer);",
+                  "    pm.expect(discovery.token_endpoint).to.eql(expectedIssuer + '/protocol/openid-connect/token');",
+                  "    pm.expect(discovery.jwks_uri).to.eql(expectedIssuer + '/protocol/openid-connect/certs');",
+                  "    pm.expect(discovery.userinfo_endpoint).to.eql(expectedIssuer + '/protocol/openid-connect/userinfo');",
+                  "    pm.expect(discovery.introspection_endpoint).to.eql(expectedIssuer + '/protocol/openid-connect/token/introspect');",
+                  "});",
+                  "",
+                  "pm.test('Header JWT : algorithme RS256 et identifiant de cle (kid)', () => {",
+                  "    pm.expect(header.alg).to.eql('RS256');",
+                  "    pm.expect(header.typ).to.eql('JWT');",
+                  "    pm.expect(header.kid).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('Payload JWT : emetteur coherent avec la decouverte OIDC', () => {",
+                  "    pm.expect(payload.iss).to.eql(discovery.issuer);",
+                  "    pm.expect(payload.azp).to.eql(pm.collectionVariables.get('clientId'));",
+                  "    pm.expect(payload.sub).to.be.a('string');",
+                  "    pm.expect(payload.preferred_username).to.eql(pm.collectionVariables.get('username'));",
+                  "    pm.expect(payload.realm_access.roles).to.be.an('array').that.includes('USER');",
+                  "});",
+                  "",
+                  "pm.test('Payload JWT : dates de validite (iat / exp / duree de vie)', () => {",
+                  "    pm.expect(payload.exp).to.be.above(payload.iat);",
+                  "    const ttl = payload.exp - payload.iat;",
+                  "    const expiresAt = new Date(payload.exp * 1000).toISOString();",
+                  "    pm.collectionVariables.set('jwt_expires_at', expiresAt);",
+                  "    console.log('Duree de vie du token (secondes) : ' + ttl);",
+                  "    console.log('Emis le   : ' + new Date(payload.iat * 1000).toISOString());",
+                  "    console.log('Expire le : ' + expiresAt);",
+                  "    pm.expect(ttl).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/.well-known/openid-configuration",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                ".well-known",
+                "openid-configuration"
+              ]
+            },
+            "description": "Le script de pre-requete decode le access_token courant (header + payload Base64URL) et affiche chaque claim dans la console Postman. La requete recupere le document de decouverte OIDC et verifie la coherence issuer / endpoints / claims (exp, iat, iss, azp, realm_access.roles)."
+          }
+        },
+        {
+          "name": "5. UserInfo",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('access_token')) {",
+                  "    throw new Error(\"Variable access_token vide : executez d'abord la requete '1. Token - Password grant'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "console.log('===== USERINFO =====');",
+                  "console.log(JSON.stringify(body, null, 2));",
+                  "",
+                  "pm.test('UserInfo : identite de l utilisateur connecte', () => {",
+                  "    pm.expect(body.sub).to.be.a('string');",
+                  "    pm.expect(body.preferred_username).to.eql(pm.collectionVariables.get('username'));",
+                  "    pm.expect(body.email_verified).to.be.true;",
+                  "});",
+                  "",
+                  "const jwtPayloadRaw = pm.collectionVariables.get('jwt_payload');",
+                  "if (jwtPayloadRaw) {",
+                  "    const payload = JSON.parse(jwtPayloadRaw);",
+                  "    pm.test('UserInfo : sub identique au claim sub de l access token', () => {",
+                  "        pm.expect(body.sub).to.eql(payload.sub);",
+                  "    });",
+                  "}",
+                  "",
+                  "pm.collectionVariables.set('user_sub', body.sub);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "userinfo"
+              ]
+            },
+            "description": "Endpoint OIDC UserInfo : retourne les informations de l'utilisateur associe au Bearer token (sub, preferred_username, email...)."
+          }
+        },
+        {
+          "name": "6. Introspect token (actif)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('access_token')) {",
+                  "    throw new Error(\"Variable access_token vide : executez d'abord la requete '1. Token - Password grant'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "console.log('===== INTROSPECTION (token actif) =====');",
+                  "console.log(JSON.stringify(body, null, 2));",
+                  "",
+                  "pm.test('Le jeton est actif', () => {",
+                  "    pm.expect(body.active).to.be.true;",
+                  "    pm.expect(body.typ).to.eql('Bearer');",
+                  "    pm.expect(body.azp).to.eql(pm.collectionVariables.get('clientId'));",
+                  "    pm.expect(body.client_id).to.eql(pm.collectionVariables.get('clientId'));",
+                  "    pm.expect(body.username).to.eql(pm.collectionVariables.get('username'));",
+                  "    pm.expect(body.exp).to.be.above(body.iat);",
+                  "    pm.expect(body.realm_access.roles).to.be.an('array').that.includes('USER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{clientSecret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token/introspect",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "token",
+                "introspect"
+              ]
+            },
+            "description": "Introsection du access_token aupres de Keycloak (client confidentiel authentifie par client_id + client_secret) : active=true, username, azp, roles, dates."
+          }
+        },
+        {
+          "name": "6b. Introspect token (invalide -> inactif)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "console.log('===== INTROSPECTION (jeton invalide) =====');",
+                  "console.log(JSON.stringify(body, null, 2));",
+                  "",
+                  "pm.test('Un jeton invalide est declare inactif (active=false)', () => {",
+                  "    pm.expect(body.active).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "ceci.nest.pas.un.jwt.valide",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{clientSecret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token/introspect",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "token",
+                "introspect"
+              ]
+            },
+            "description": "Verification negative : l'introspection d'un jeton invalide renvoie { \"active\": false }."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Partie 2 - API sécurisée via Gateway (bonus)",
+      "item": [
+        {
+          "name": "7. Gateway - GET /api/customers (Bearer USER)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('access_token')) {",
+                  "    throw new Error(\"Variable access_token vide : executez d'abord la requete '1. Token - Password grant'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 200 : jeton USER accepte par la gateway et customer-service', () => pm.response.to.have.status(200));",
+                  "",
+                  "const customers = pm.response.json();",
+                  "console.log('===== CLIENTS RECUS VIA LA GATEWAY =====');",
+                  "console.log(JSON.stringify(customers, null, 2));",
+                  "",
+                  "pm.test('Le corps est une liste de clients (id, name, email)', () => {",
+                  "    pm.expect(customers).to.be.an('array');",
+                  "    if (customers.length > 0) {",
+                  "        pm.expect(customers[0]).to.have.all.keys('id', 'name', 'email');",
+                  "        pm.collectionVariables.set('first_customer_id', String(customers[0].id));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/customers",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "description": "Appel de l'API securisee a travers la passerelle (port 8080). Le header Authorization: Bearer <access_token> est valide par la gateway puis relaye a customer-service (GET autorise pour USER et ADMIN)."
+          }
+        },
+        {
+          "name": "7b. Gateway - GET /api/products (Bearer USER)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('access_token')) {",
+                  "    throw new Error(\"Variable access_token vide : executez d'abord la requete '1. Token - Password grant'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 200 : jeton USER accepte par la gateway et inventory-service', () => pm.response.to.have.status(200));",
+                  "",
+                  "const products = pm.response.json();",
+                  "console.log('===== PRODUITS RECUS VIA LA GATEWAY =====');",
+                  "console.log(JSON.stringify(products, null, 2));",
+                  "",
+                  "pm.test('Le corps est une liste de produits (id, name, price, quantity)', () => {",
+                  "    pm.expect(products).to.be.an('array');",
+                  "    if (products.length > 0) {",
+                  "        pm.expect(products[0]).to.have.all.keys('id', 'name', 'price', 'quantity');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/products",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ]
+            },
+            "description": "Appel GET /api/products via la passerelle avec le jeton USER (lecture autorisee)."
+          }
+        },
+        {
+          "name": "7c. Gateway - GET /api/customers sans jeton (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 401 sans jeton', () => pm.response.to.have.status(401));",
+                  "",
+                  "pm.test('Le header WWW-Authenticate annonce le schema Bearer', () => {",
+                  "    pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('Bearer');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/customers",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "description": "Sans header Authorization, la passerelle (resource server OAuth2) rejette la requete avec 401 Unauthorized."
+          }
+        },
+        {
+          "name": "7d. Gateway - GET /api/customers avec token CLIENT (403)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('service_account_token')) {",
+                  "    throw new Error(\"Variable service_account_token vide : executez d'abord la requete '3. Token - Client credentials'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 403 : le role CLIENT ne permet pas de lire les clients', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{service_account_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/customers",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "description": "Le jeton client_credentials est valide (authentifie) mais ne possede que le role CLIENT : customer-service repond 403 Forbidden (hasAnyRole('USER','ADMIN'))."
+          }
+        },
+        {
+          "name": "7e. Gateway - POST /api/customers avec token USER (403)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('access_token')) {",
+                  "    throw new Error(\"Variable access_token vide : executez d'abord la requete '1. Token - Password grant'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 403 : creation reservee au role ADMIN', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Client Refuse\",\n  \"email\": \"client.refuse@enset.ma\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/api/customers",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "description": "Avec le jeton USER (role USER uniquement), la creation d'un client est refusee : 403 Forbidden (hasRole('ADMIN'))."
+          }
+        },
+        {
+          "name": "7f. Gateway - POST /api/customers avec token ADMIN (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('admin_access_token')) {",
+                  "    throw new Error(\"Variable admin_access_token vide : executez d'abord la requete '1b. Token - Password grant (admin)'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 201 : creation autorisee pour le role ADMIN', () => pm.response.to.have.status(201));",
+                  "",
+                  "const created = pm.response.json();",
+                  "console.log('===== CLIENT CREE =====');",
+                  "console.log(JSON.stringify(created, null, 2));",
+                  "",
+                  "pm.test('Le client cree est retourne avec son id et un header Location', () => {",
+                  "    pm.expect(created.id).to.be.a('number');",
+                  "    pm.expect(created.name).to.eql('Client Postman');",
+                  "    pm.expect(created.email).to.eql('client.postman@enset.ma');",
+                  "    pm.expect(pm.response.headers.get('Location')).to.include('/api/customers/' + created.id);",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('created_customer_id', String(created.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Client Postman\",\n  \"email\": \"client.postman@enset.ma\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/api/customers",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers"
+              ]
+            },
+            "description": "Avec le jeton ADMIN, la creation reussit (201 Created + header Location). L'id cree est stocke dans created_customer_id pour la requete DELETE suivante."
+          }
+        },
+        {
+          "name": "7g. Gateway - DELETE /api/customers/{id} avec token ADMIN (204)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('admin_access_token')) {",
+                  "    throw new Error(\"Variable admin_access_token vide : executez d'abord la requete '1b. Token - Password grant (admin)'.\");",
+                  "}",
+                  "if (!pm.collectionVariables.get('created_customer_id')) {",
+                  "    throw new Error(\"Variable created_customer_id vide : executez d'abord la requete '7f. Gateway - POST /api/customers avec token ADMIN'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 204 : suppression autorisee pour le role ADMIN', () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.set('created_customer_id', '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/customers/{{created_customer_id}}",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "{{created_customer_id}}"
+              ]
+            },
+            "description": "Suppression du client cree par la requete 7f : 204 No Content (hasRole('ADMIN'))."
+          }
+        },
+        {
+          "name": "7h. Gateway - GET /api/customers/me (identité + rôles)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('admin_access_token')) {",
+                  "    throw new Error(\"Variable admin_access_token vide : executez d'abord la requete '1b. Token - Password grant (admin)'.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut HTTP 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "console.log('===== IDENTITE VUE PAR CUSTOMER-SERVICE =====');",
+                  "console.log(JSON.stringify(body, null, 2));",
+                  "",
+                  "pm.test('Le microservice voit le principal admin et ses autorites ROLE_ADMIN / ROLE_USER', () => {",
+                  "    pm.expect(body.username).to.eql('admin');",
+                  "    pm.expect(body.authenticated).to.be.true;",
+                  "    pm.expect(body.authorities).to.be.an('array').that.includes('ROLE_ADMIN');",
+                  "    pm.expect(body.authorities).to.be.an('array').that.includes('ROLE_USER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/api/customers/me",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "customers",
+                "me"
+              ]
+            },
+            "description": "Endpoint de diagnostic : montre le nom du principal (claim preferred_username) et les autorites construites par JwtAuthConverter a partir de realm_access.roles (ROLE_ADMIN, ROLE_USER, SCOPE_xxx)."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8180",
+      "type": "string"
+    },
+    {
+      "key": "realm",
+      "value": "enset-realm",
+      "type": "string"
+    },
+    {
+      "key": "clientId",
+      "value": "enset-client",
+      "type": "string"
+    },
+    {
+      "key": "clientSecret",
+      "value": "enset-secret",
+      "type": "string"
+    },
+    {
+      "key": "username",
+      "value": "user",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "user",
+      "type": "string"
+    },
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "id_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "service_account_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "created_customer_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "first_customer_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jwt_header",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jwt_payload",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "jwt_expires_at",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_sub",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_payload",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_payload",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

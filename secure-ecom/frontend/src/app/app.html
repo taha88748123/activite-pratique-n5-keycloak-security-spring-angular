@@ -1,0 +1,52 @@
+<header class="navbar">
+  <a class="brand" routerLink="/" aria-label="Accueil ENSET Secure Ecom">
+    <span class="brand-logo">E</span>
+    <span class="brand-text">ENSET <strong>Secure Ecom</strong></span>
+  </a>
+
+  <nav class="nav-links" aria-label="Navigation principale">
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Accueil</a>
+    <a routerLink="/customers" routerLinkActive="active">Clients</a>
+    <a routerLink="/products" routerLinkActive="active">Produits</a>
+  </nav>
+
+  <div class="nav-user">
+    @if (keycloak.authenticated()) {
+      <div class="user-chip" title="Utilisateur connecté via Keycloak">
+        <span class="avatar">{{ initials() }}</span>
+        <span class="user-meta">
+          <span class="user-name">{{ keycloak.username() }}</span>
+          <span class="user-roles">
+            @for (role of keycloak.roles(); track role) {
+              <span
+                class="badge"
+                [class.badge-admin]="role === 'ADMIN'"
+                [class.badge-user]="role === 'USER'"
+                [class.badge-client]="role === 'CLIENT'"
+                >{{ role }}</span
+              >
+            } @empty {
+              <span class="muted small">aucun rôle</span>
+            }
+          </span>
+        </span>
+      </div>
+      <button type="button" class="btn btn-outline-light" (click)="logout()">Se déconnecter</button>
+    } @else {
+      <button type="button" class="btn btn-accent" (click)="login()">Se connecter</button>
+    }
+  </div>
+</header>
+
+<main class="page">
+  @if (keycloak.error()) {
+    <div class="alert alert-error" role="alert">{{ keycloak.error() }}</div>
+  }
+  <router-outlet />
+</main>
+
+<footer class="footer">
+  <span>Activité Pratique N5 — Sécurité des architectures microservices avec Keycloak (OAuth2 / OIDC)</span>
+  <span class="footer-sep">•</span>
+  <span>Spring Boot 3.4.5 · Spring Cloud 2024.0.1 · Angular 21 · Keycloak 19</span>
+</footer>

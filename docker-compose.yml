@@ -1,0 +1,35 @@
+# ============================================================================
+# Activite Pratique N5 - Partie 1 : Keycloak 19
+# ----------------------------------------------------------------------------
+# Demarrage         : docker compose up -d
+# Console admin     : http://localhost:8180/admin   (admin / admin)
+# Compte realm      : http://localhost:8180/realms/enset-realm/account
+# Discovery OIDC    : http://localhost:8180/realms/enset-realm/.well-known/openid-configuration
+#
+# Le port hote 8180 est mappe vers le port conteneur 8080 afin de laisser
+# le port 8080 libre pour gateway-service (Partie 2).
+#
+# Au premier demarrage, l'option "--import-realm" importe automatiquement
+# keycloak/realm-export.json (realm "enset-realm", roles, utilisateurs, clients).
+# Pour creer le realm manuellement dans la console (etapes 3 a 8 du TP),
+# remplacer la commande par :   command: start-dev
+# ============================================================================
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:19.0.3
+    container_name: enset-keycloak
+    command: start-dev --import-realm
+    environment:
+      # Compte administrateur initial de la console Keycloak (realm "master")
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      # HTTP en clair autorise (mode developpement uniquement)
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8180:8080"
+    volumes:
+      # Dossier d'import : --import-realm lit les fichiers *.json qu'il contient
+      # (keycloak/realm-export.json). Monter uniquement le fichier evite d'exposer
+      # realm-settings.md au conteneur.
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    restart: unless-stopped

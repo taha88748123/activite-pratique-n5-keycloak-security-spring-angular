@@ -1,0 +1,174 @@
+<section class="hero">
+  <div class="hero-content">
+    <span class="eyebrow">Activité Pratique N5 · Keycloak · OAuth2 / OpenID Connect</span>
+    <h1>Sécurisez votre architecture microservices <span class="accent">Spring &amp; Angular</span> avec Keycloak</h1>
+    <p>
+      Démonstration complète : authentification des utilisateurs avec Keycloak 19 (realm
+      <code>enset-realm</code>), jetons JWT, passerelle Spring Cloud Gateway configurée en serveur de
+      ressources OAuth2 et microservices protégés par rôles (<strong>ADMIN</strong>, <strong>USER</strong>).
+    </p>
+    <div class="hero-actions">
+      @if (keycloak.authenticated()) {
+        <a class="btn btn-primary" routerLink="/customers">Voir les clients</a>
+        <a class="btn btn-ghost" routerLink="/products">Voir les produits</a>
+      } @else {
+        <button type="button" class="btn btn-primary" (click)="login()">Se connecter avec Keycloak</button>
+        <a class="btn btn-ghost" routerLink="/products">Découvrir les produits</a>
+      }
+    </div>
+  </div>
+
+  <div class="hero-card">
+    <h2>Session en cours</h2>
+    @if (keycloak.authenticated()) {
+      <dl class="session">
+        <div>
+          <dt>Utilisateur</dt>
+          <dd>{{ keycloak.username() }}</dd>
+        </div>
+        <div>
+          <dt>Email</dt>
+          <dd>{{ keycloak.email() ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>Rôles (realm_access.roles)</dt>
+          <dd class="roles">
+            @for (role of keycloak.roles(); track role) {
+              <span
+                class="badge"
+                [class.badge-admin]="role === 'ADMIN'"
+                [class.badge-user]="role === 'USER'"
+                [class.badge-client]="role === 'CLIENT'"
+                >{{ role }}</span
+              >
+            } @empty {
+              <span class="muted">aucun rôle</span>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>Expiration du jeton d'accès</dt>
+          <dd>{{ keycloak.tokenExpiration() | date: 'HH:mm:ss' }}</dd>
+        </div>
+      </dl>
+    } @else {
+      <p class="muted">
+        Vous n'êtes pas connecté. Cliquez sur <strong>Se connecter</strong> pour ouvrir la page de
+        connexion Keycloak (client public <code>enset-frontend</code>, Authorization Code + PKCE S256).
+      </p>
+    }
+  </div>
+</section>
+
+<section class="grid-2">
+  <div class="card">
+    <h2 class="card-title">Parcours d'une requête authentifiée</h2>
+    <ol class="steps">
+      <li>
+        <strong>Connexion Angular → Keycloak (8180)</strong>
+        <span>Redirection OIDC (Authorization Code + PKCE S256) sur le client public <code>enset-frontend</code>. Keycloak renvoie un <em>access token</em> JWT signé (RS256).</span>
+      </li>
+      <li>
+        <strong>Intercepteur HTTP</strong>
+        <span>Chaque appel vers <code>http://localhost:8080/api/...</code> reçoit le header <code>Authorization: Bearer &lt;access_token&gt;</code>.</span>
+      </li>
+      <li>
+        <strong>Passerelle Spring Cloud Gateway (8080)</strong>
+        <span>Serveur de ressources OAuth2 : vérifie la signature du JWT grâce au JWK Set de Keycloak, puis route vers <code>lb://customer-service</code> ou <code>lb://inventory-service</code> via Eureka.</span>
+      </li>
+      <li>
+        <strong>Microservices (8081 / 8082)</strong>
+        <span>Revalidation du JWT puis <code>JwtAuthConverter</code> : <code>realm_access.roles</code> → <code>ROLE_USER</code>, <code>ROLE_ADMIN</code>. Les règles <code>hasRole</code> / <code>hasAnyRole</code> autorisent ou refusent l'opération.</span>
+      </li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Matrice des autorisations</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Opération</th>
+          <th>USER</th>
+          <th>ADMIN</th>
+          <th>CLIENT</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>GET /api/customers/**</code><br /><code>GET /api/products/**</code></td>
+          <td class="center"><span class="badge badge-ok">Autorisé</span></td>
+          <td class="center"><span class="badge badge-ok">Autorisé</span></td>
+          <td class="center"><span class="badge badge-ko">403</span></td>
+        </tr>
+        <tr>
+          <td><code>POST / PUT / DELETE</code><br /><code>/api/customers/**</code> et <code>/api/products/**</code></td>
+          <td class="center"><span class="badge badge-ko">403</span></td>
+          <td class="center"><span class="badge badge-ok">Autorisé</span></td>
+          <td class="center"><span class="badge badge-ko">403</span></td>
+        </tr>
+        <tr>
+          <td>Sans jeton ou jeton invalide / expiré</td>
+          <td class="center" colspan="3"><span class="badge badge-warn">401 Unauthorized</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid-2">
+  <div class="card">
+    <h2 class="card-title">Comptes de démonstration (realm <code>enset-realm</code>)</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Utilisateur</th>
+          <th>Mot de passe</th>
+          <th>Rôles</th>
+          <th>Usage</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>admin</code></td>
+          <td><code>admin</code></td>
+          <td><span class="badge badge-admin">ADMIN</span> <span class="badge badge-user">USER</span></td>
+          <td>Lecture + création / modification / suppression</td>
+        </tr>
+        <tr>
+          <td><code>user</code></td>
+          <td><code>user</code></td>
+          <td><span class="badge badge-user">USER</span></td>
+          <td>Lecture seule</td>
+        </tr>
+        <tr>
+          <td><code>enset-client</code></td>
+          <td>secret <code>enset-secret</code></td>
+          <td><span class="badge badge-client">CLIENT</span></td>
+          <td>Postman / <code>client_credentials</code> (compte de service)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Services et ports</h2>
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Service</th>
+          <th>Port</th>
+          <th>Rôle</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Keycloak 19</td><td><code>8180</code> → 8080</td><td>Serveur d'autorisation OAuth2 / OIDC</td></tr>
+        <tr><td>discovery-service</td><td><code>8761</code></td><td>Annuaire Eureka</td></tr>
+        <tr><td>gateway-service</td><td><code>8080</code></td><td>Passerelle + resource server OAuth2</td></tr>
+        <tr><td>customer-service</td><td><code>8081</code></td><td>CRUD clients (H2) — resource server</td></tr>
+        <tr><td>inventory-service</td><td><code>8082</code></td><td>CRUD produits (H2) — resource server</td></tr>
+        <tr><td>frontend Angular</td><td><code>4200</code></td><td>SPA sécurisée avec keycloak-js</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>

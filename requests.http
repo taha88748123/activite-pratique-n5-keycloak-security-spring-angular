@@ -1,0 +1,205 @@
+###############################################################################
+# Activite Pratique N5 - Keycloak 19 (realm enset-realm)
+# Equivalents des requetes Postman au format "HTTP file"
+#   - VS Code : extension "REST Client" (Humao.rest-client)
+#   - IntelliJ / Eclipse : client HTTP integre
+#
+# Prerequis :
+#   1) Keycloak demarre sur http://localhost:8180 (docker compose up -d)
+#   2) Pour la partie 2 : discovery-service, gateway-service, customer-service
+#      et inventory-service demarres (gateway sur http://localhost:8080)
+#
+# Les scripts "> {% ... %}" stockent les jetons dans des variables globales
+# reutilisees par les requetes suivantes ({{access_token}}, {{refresh_token}}...).
+# Pour l'analyse detaillee des JWT (header + payload), utiliser la collection
+# Postman (postman/Keycloak-AP-N5.postman_collection.json) ou https://jwt.io
+###############################################################################
+
+@keycloakUrl = http://localhost:8180
+@realm = enset-realm
+@clientId = enset-client
+@clientSecret = enset-secret
+@username = user
+@password = user
+@gatewayUrl = http://localhost:8080
+
+###############################################################################
+# PARTIE 1 - AUTHENTIFICATION KEYCLOAK (OIDC)
+###############################################################################
+
+### 1. Token - Password grant (utilisateur user / user)
+# @name passwordGrant
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id={{clientId}}&client_secret={{clientSecret}}&username={{username}}&password={{password}}&scope=openid profile email
+
+> {%
+    client.test("Statut HTTP 200", function() {
+        client.assert(response.status === 200, "Statut attendu : 200");
+    });
+    client.test("Jetons access_token / refresh_token / id_token presents", function() {
+        client.assert(!!response.body.access_token, "access_token manquant");
+        client.assert(!!response.body.refresh_token, "refresh_token manquant");
+        client.assert(!!response.body.id_token, "id_token manquant");
+    });
+    client.global.set("access_token", response.body.access_token);
+    client.global.set("refresh_token", response.body.refresh_token);
+    client.global.set("id_token", response.body.id_token);
+    client.log("access_token expire dans " + response.body.expires_in + " s");
+    client.log("refresh_token expire dans " + response.body.refresh_expires_in + " s");
+%}
+
+### 1b. Token - Password grant (administrateur admin / admin -> roles ADMIN + USER)
+# @name passwordGrantAdmin
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id={{clientId}}&client_secret={{clientSecret}}&username=admin&password=admin&scope=openid profile email
+
+> {%
+    client.test("Statut HTTP 200", function() {
+        client.assert(response.status === 200, "Statut attendu : 200");
+    });
+    client.global.set("admin_access_token", response.body.access_token);
+    client.global.set("admin_refresh_token", response.body.refresh_token);
+%}
+
+### 2. Token - Refresh token (grant_type=refresh_token)
+# @name refreshToken
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&client_id={{clientId}}&client_secret={{clientSecret}}&refresh_token={{refresh_token}}
+
+> {%
+    client.test("Statut HTTP 200", function() {
+        client.assert(response.status === 200, "Statut attendu : 200");
+    });
+    client.test("Nouveau access_token different", function() {
+        client.assert(response.body.access_token !== client.global.get("access_token"), "Le jeton n'a pas ete renouvele");
+    });
+    client.global.set("access_token", response.body.access_token);
+    client.global.set("refresh_token", response.body.refresh_token);
+    if (response.body.id_token) {
+        client.global.set("id_token", response.body.id_token);
+    }
+%}
+
+### 3. Token - Client credentials (Client ID + Client Secret, sans utilisateur)
+# @name clientCredentials
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id={{clientId}}&client_secret={{clientSecret}}
+
+> {%
+    client.test("Statut HTTP 200", function() {
+        client.assert(response.status === 200, "Statut attendu : 200");
+    });
+    client.test("Pas de refresh_token pour client_credentials", function() {
+        client.assert(!response.body.refresh_token, "refresh_token inattendu");
+    });
+    client.global.set("service_account_token", response.body.access_token);
+%}
+
+### 4. Document de decouverte OpenID Connect (endpoints + JWK Set)
+# Le payload du access_token peut etre decode sur https://jwt.io ou via la collection Postman.
+GET {{keycloakUrl}}/realms/{{realm}}/.well-known/openid-configuration
+
+### 5. UserInfo (Bearer access_token)
+GET {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/userinfo
+Authorization: Bearer {{access_token}}
+
+### 6. Introspect token (actif)
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token/introspect
+Content-Type: application/x-www-form-urlencoded
+
+token={{access_token}}&client_id={{clientId}}&client_secret={{clientSecret}}
+
+> {%
+    client.test("Jeton actif", function() {
+        client.assert(response.status === 200 && response.body.active === true, "Le jeton devrait etre actif");
+    });
+%}
+
+### 6b. Introspect token invalide (active=false)
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token/introspect
+Content-Type: application/x-www-form-urlencoded
+
+token=ceci.nest.pas.un.jwt.valide&client_id={{clientId}}&client_secret={{clientSecret}}
+
+> {%
+    client.test("Jeton inactif", function() {
+        client.assert(response.status === 200 && response.body.active === false, "Le jeton devrait etre inactif");
+    });
+%}
+
+###############################################################################
+# PARTIE 2 - API SECURISEE VIA LA GATEWAY (http://localhost:8080)
+###############################################################################
+
+### 7. GET /api/customers avec le jeton USER -> 200 (lecture autorisee)
+GET {{gatewayUrl}}/api/customers
+Authorization: Bearer {{access_token}}
+
+### 7b. GET /api/products avec le jeton USER -> 200
+GET {{gatewayUrl}}/api/products
+Authorization: Bearer {{access_token}}
+
+### 7c. GET /api/customers SANS jeton -> 401 Unauthorized
+GET {{gatewayUrl}}/api/customers
+
+### 7d. GET /api/customers avec le jeton CLIENT (client_credentials) -> 403 Forbidden
+GET {{gatewayUrl}}/api/customers
+Authorization: Bearer {{service_account_token}}
+
+### 7e. POST /api/customers avec le jeton USER -> 403 Forbidden (ADMIN requis)
+POST {{gatewayUrl}}/api/customers
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{
+  "name": "Client Refuse",
+  "email": "client.refuse@enset.ma"
+}
+
+### 7f. POST /api/customers avec le jeton ADMIN -> 201 Created
+# @name createCustomer
+POST {{gatewayUrl}}/api/customers
+Authorization: Bearer {{admin_access_token}}
+Content-Type: application/json
+
+{
+  "name": "Client HTTP File",
+  "email": "client.http@enset.ma"
+}
+
+> {%
+    client.test("Statut HTTP 201", function() {
+        client.assert(response.status === 201, "Statut attendu : 201");
+    });
+    client.global.set("created_customer_id", String(response.body.id));
+%}
+
+### 7g. DELETE /api/customers/{id} avec le jeton ADMIN -> 204 No Content
+DELETE {{gatewayUrl}}/api/customers/{{created_customer_id}}
+Authorization: Bearer {{admin_access_token}}
+
+### 7h. GET /api/customers/me avec le jeton ADMIN -> identite + autorites ROLE_ADMIN / ROLE_USER
+GET {{gatewayUrl}}/api/customers/me
+Authorization: Bearer {{admin_access_token}}
+
+### 7i. PUT /api/products/{id} avec le jeton ADMIN (exemple de mise a jour du stock)
+PUT {{gatewayUrl}}/api/products/1
+Authorization: Bearer {{admin_access_token}}
+Content-Type: application/json
+
+{
+  "name": "Ordinateur portable HP ProBook",
+  "price": 8299.00,
+  "quantity": 15
+}
+
+### 7j. GET /actuator/health de la gateway (endpoint public, sans jeton) -> 200
+GET {{gatewayUrl}}/actuator/health

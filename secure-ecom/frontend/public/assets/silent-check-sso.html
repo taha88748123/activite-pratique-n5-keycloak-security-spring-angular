@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Keycloak - Verification SSO silencieuse</title>
+  </head>
+  <body>
+    <!--
+      Page chargee dans une iframe cachee par keycloak-js (option silentCheckSsoRedirectUri).
+      Elle renvoie l'URL de retour (contenant le code d'autorisation ou l'erreur) a la fenetre parente.
+    -->
+    <script>
+      parent.postMessage(location.href, location.origin);
+    </script>
+  </body>
+</html>

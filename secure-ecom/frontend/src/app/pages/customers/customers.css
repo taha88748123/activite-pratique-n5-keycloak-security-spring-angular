@@ -1,0 +1,4 @@
+/* Styles specifiques a la page Clients (les styles communs sont dans src/styles.css). */
+:host {
+  display: block;
+}

@@ -1,0 +1,131 @@
+<section class="page-head">
+  <div>
+    <span class="eyebrow-dark">inventory-service · port 8082 · via gateway 8080</span>
+    <h1>Produits</h1>
+    <p>
+      Liste chargée depuis <code>GET http://localhost:8080/api/products</code> avec le jeton Bearer
+      de l'utilisateur connecté.
+    </p>
+  </div>
+  <button type="button" class="btn btn-ghost-dark" (click)="loadProducts()" [disabled]="loading()">
+    Actualiser
+  </button>
+</section>
+
+@if (error()) {
+  <div class="alert alert-error" role="alert">{{ error() }}</div>
+}
+@if (success()) {
+  <div class="alert alert-success" role="status">{{ success() }}</div>
+}
+
+@if (keycloak.isAdmin()) {
+  <section class="card">
+    <h2 class="card-title">Ajouter un produit <span class="badge badge-admin">ADMIN</span></h2>
+    <form class="form-grid form-grid-3" (ngSubmit)="createProduct(productForm)" #productForm="ngForm">
+      <label>
+        <span>Nom du produit</span>
+        <input
+          type="text"
+          name="name"
+          [(ngModel)]="name"
+          placeholder="Ex. Casque Bluetooth Sony"
+          required
+          minlength="2"
+          maxlength="100"
+        />
+      </label>
+      <label>
+        <span>Prix (DH)</span>
+        <input
+          type="number"
+          name="price"
+          [(ngModel)]="price"
+          placeholder="0.00"
+          required
+          min="0"
+          step="0.01"
+        />
+      </label>
+      <label>
+        <span>Quantité en stock</span>
+        <input
+          type="number"
+          name="quantity"
+          [(ngModel)]="quantity"
+          placeholder="0"
+          required
+          min="0"
+          step="1"
+        />
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary" [disabled]="saving() || productForm.invalid">
+          {{ saving() ? 'Ajout…' : 'Ajouter le produit' }}
+        </button>
+      </div>
+    </form>
+  </section>
+} @else {
+  <div class="alert alert-info">
+    Connecté avec le rôle <strong>{{ keycloak.roles().join(', ') || '—' }}</strong> : accès en lecture
+    seule. Connectez-vous avec <code>admin / admin</code> pour ajouter ou supprimer des produits.
+  </div>
+}
+
+<section class="card">
+  <div class="card-head">
+    <h2 class="card-title">Liste des produits</h2>
+    <span class="pill">{{ products().length }} produit{{ products().length > 1 ? 's' : '' }}</span>
+  </div>
+
+  @if (loading()) {
+    <div class="loading"><span class="spinner"></span> Chargement des produits…</div>
+  } @else if (products().length === 0) {
+    <div class="empty-state">Aucun produit pour le moment.</div>
+  } @else {
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Produit</th>
+            <th class="right">Prix (DH)</th>
+            <th class="right">Quantité</th>
+            @if (keycloak.isAdmin()) {
+              <th class="right">Actions</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (product of products(); track product.id) {
+            <tr>
+              <td class="muted">{{ product.id }}</td>
+              <td class="strong">{{ product.name }}</td>
+              <td class="right">{{ product.price | number: '1.2-2' }}</td>
+              <td class="right">
+                <span class="badge" [class.badge-low]="product.quantity < 10" [class.badge-neutral]="product.quantity >= 10">
+                  {{ product.quantity }}
+                </span>
+                @if (product.quantity < 10) {
+                  <span class="stock-warning">stock faible</span>
+                }
+              </td>
+              @if (keycloak.isAdmin()) {
+                <td class="right">
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm"
+                    (click)="deleteProduct(product)"
+                  >
+                    Supprimer
+                  </button>
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

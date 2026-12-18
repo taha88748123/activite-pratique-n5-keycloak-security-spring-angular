@@ -1,0 +1,12 @@
+/* Styles specifiques a la page Produits (les styles communs sont dans src/styles.css). */
+:host {
+  display: block;
+}
+
+.stock-warning {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.72rem;
+  color: #b45309;
+  font-weight: 600;
+}

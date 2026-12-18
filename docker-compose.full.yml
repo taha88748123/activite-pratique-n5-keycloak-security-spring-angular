@@ -1,0 +1,150 @@
+# ============================================================================
+# Activite Pratique N5 - Partie 2 : stack complete (bonus)
+# ----------------------------------------------------------------------------
+# Keycloak 19 + Eureka + Gateway + customer-service + inventory-service + frontend Angular
+#
+# Pre-requis : Docker et Docker Compose installes (les images des microservices
+# sont construites par les Dockerfile multi-etapes de chaque module).
+#
+# Demarrage   : docker compose -f docker-compose.full.yml up -d --build
+# Arret       : docker compose -f docker-compose.full.yml down
+#
+# URLs (cote navigateur, tout passe par les ports hote) :
+#   - Frontend Angular     : http://localhost:4200
+#   - Keycloak             : http://localhost:8180  (admin / admin)
+#   - Gateway API          : http://localhost:8080
+#   - Eureka Dashboard     : http://localhost:8761
+#   - Swagger gateway      : http://localhost:8080/swagger-ui.html
+#   - Swagger customer     : http://localhost:8081/swagger-ui.html
+#   - Swagger inventory    : http://localhost:8082/swagger-ui.html
+#
+# Remarque importante sur les URL Keycloak :
+#   Les jetons sont emis avec iss = http://localhost:8180/realms/enset-realm
+#   (URL vue par le navigateur / Postman). Depuis les conteneurs, Keycloak est
+#   joignable sur http://keycloak:8080 : on separe donc
+#     - KEYCLOAK_ISSUER_URI  = http://localhost:8180/realms/enset-realm (validation du claim iss)
+#     - KEYCLOAK_JWK_SET_URI = http://keycloak:8080/realms/enset-realm/protocol/openid-connect/certs
+#   pour recuperer les cles publiques a l'interieur du reseau Docker.
+# ============================================================================
+services:
+
+  # --------------------------------------------------------------------------
+  # Serveur d'autorisation OAuth2 / OIDC
+  # --------------------------------------------------------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:19.0.3
+    container_name: enset-keycloak
+    command: start-dev --import-realm
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    networks:
+      - enset-net
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Annuaire Eureka
+  # --------------------------------------------------------------------------
+  discovery-service:
+    build:
+      context: ./secure-ecom/discovery-service
+      dockerfile: Dockerfile
+    container_name: enset-discovery-service
+    environment:
+      EUREKA_HOSTNAME: discovery-service
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8761:8761"
+    networks:
+      - enset-net
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Microservice clients (resource server OAuth2)
+  # --------------------------------------------------------------------------
+  customer-service:
+    build:
+      context: ./secure-ecom/customer-service
+      dockerfile: Dockerfile
+    container_name: enset-customer-service
+    environment:
+      EUREKA_URL: http://discovery-service:8761/eureka
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/enset-realm
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/enset-realm/protocol/openid-connect/certs
+    ports:
+      - "8081:8081"
+    depends_on:
+      - discovery-service
+      - keycloak
+    networks:
+      - enset-net
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Microservice produits (resource server OAuth2)
+  # --------------------------------------------------------------------------
+  inventory-service:
+    build:
+      context: ./secure-ecom/inventory-service
+      dockerfile: Dockerfile
+    container_name: enset-inventory-service
+    environment:
+      EUREKA_URL: http://discovery-service:8761/eureka
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/enset-realm
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/enset-realm/protocol/openid-connect/certs
+    ports:
+      - "8082:8082"
+    depends_on:
+      - discovery-service
+      - keycloak
+    networks:
+      - enset-net
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Passerelle API reactive (resource server OAuth2 + routage Eureka)
+  # --------------------------------------------------------------------------
+  gateway-service:
+    build:
+      context: ./secure-ecom/gateway-service
+      dockerfile: Dockerfile
+    container_name: enset-gateway-service
+    environment:
+      EUREKA_URL: http://discovery-service:8761/eureka
+      JWK_SET_URI: http://keycloak:8080/realms/enset-realm/protocol/openid-connect/certs
+    ports:
+      - "8080:8080"
+    depends_on:
+      - discovery-service
+      - keycloak
+      - customer-service
+      - inventory-service
+    networks:
+      - enset-net
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Frontend Angular servi par Nginx
+  # --------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./secure-ecom/frontend
+      dockerfile: Dockerfile
+    container_name: enset-frontend
+    ports:
+      - "4200:80"
+    depends_on:
+      - gateway-service
+      - keycloak
+    networks:
+      - enset-net
+    restart: unless-stopped
+
+networks:
+  enset-net:
+    driver: bridge

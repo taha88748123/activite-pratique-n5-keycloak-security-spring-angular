@@ -1,0 +1,138 @@
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 28px;
+  align-items: stretch;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #2563eb 100%);
+  color: #f8fafc;
+  border-radius: 22px;
+  padding: 40px;
+  margin-bottom: 26px;
+  box-shadow: 0 22px 45px -24px rgba(15, 23, 42, 0.75);
+}
+
+.eyebrow {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fcd34d;
+  margin-bottom: 14px;
+}
+
+.hero h1 {
+  font-size: clamp(1.7rem, 2.6vw, 2.35rem);
+  line-height: 1.18;
+  margin: 0 0 16px;
+  color: #ffffff;
+}
+
+.hero h1 .accent {
+  color: #93c5fd;
+}
+
+.hero p {
+  color: #cbd5e1;
+  font-size: 1rem;
+  line-height: 1.65;
+  margin: 0 0 24px;
+}
+
+.hero code {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hero-card {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  padding: 22px;
+  backdrop-filter: blur(6px);
+}
+
+.hero-card h2 {
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #bfdbfe;
+  margin: 0 0 14px;
+}
+
+.hero-card .muted {
+  color: #cbd5e1;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.hero-card code {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.session {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.session dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #93c5fd;
+  margin-bottom: 4px;
+}
+
+.session dd {
+  margin: 0;
+  font-weight: 600;
+  color: #ffffff;
+  word-break: break-word;
+}
+
+.session .roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.steps li {
+  line-height: 1.55;
+  color: #334155;
+}
+
+.steps li strong {
+  display: block;
+  color: #0f172a;
+  margin-bottom: 2px;
+}
+
+.steps li span {
+  font-size: 0.92rem;
+}
+
+@media (max-width: 900px) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding: 28px;
+  }
+}

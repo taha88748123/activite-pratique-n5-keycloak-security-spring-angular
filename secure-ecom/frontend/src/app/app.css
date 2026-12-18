@@ -1,0 +1,6 @@
+/* Composant racine : principalement des styles globaux (src/styles.css). */
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
